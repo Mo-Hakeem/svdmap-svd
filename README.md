@@ -1,5 +1,7 @@
 # SvdMap — CMSIS-SVD Peripheral Viewer
 
+![SvdMap Preview](https://raw.githubusercontent.com/Mo-Hakeem/svdmap-svd/main/screenshots/preview.png)
+
 Browse MCU peripherals, absolute register addresses, reset values, and bitfields from **CMSIS-SVD** (`.svd`) files right inside VS Code.
 
 ---
