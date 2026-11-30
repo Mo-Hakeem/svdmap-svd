@@ -1,0 +1,30 @@
+{
+  "name": "svdmap-svd",
+  "displayName": "SvdMap — CMSIS-SVD Peripheral Viewer",
+  "description": "Browse MCU peripherals, register offsets, reset values, and bitfields from CMSIS-SVD (.svd) files.",
+  "version": "0.1.0",
+  "publisher": "MohamedHakeem",
+  "license": "MIT",
+  "icon": "icon.png",
+  "repository": { "type": "git", "url": "https://github.com/Mo-Hakeem/svdmap-svd.git" },
+  "keywords": ["svd", "cmsis-svd", "arm", "cortex-m", "registers", "peripherals", "embedded", "firmware"],
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Visualization", "Other"],
+  "activationEvents": [],
+  "main": "./out/extension.js",
+  "contributes": {
+    "customEditors": [
+      { "viewType": "svdmap.svdView", "displayName": "SvdMap Peripheral Viewer", "selector": [{ "filenamePattern": "*.svd" }], "priority": "option" }
+    ],
+    "commands": [
+      { "command": "svdmap.openViewer", "title": "Open SvdMap Peripheral Viewer", "icon": "$(graph)" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "svdmap.openViewer", "when": "resourceExtname == .svd", "group": "navigation" }
+      ]
+    }
+  },
+  "scripts": { "vscode:prepublish": "npm run compile", "compile": "tsc -p ./", "watch": "tsc -watch -p ./" },
+  "devDependencies": { "@types/node": "^20.0.0", "@types/vscode": "^1.85.0", "typescript": "^5.4.0" }
+}

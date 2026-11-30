@@ -1,0 +1,155 @@
+import { ParsedSvd } from './parser';
+
+export function getSvdWebviewContent(parsed: ParsedSvd, fileName: string): string {
+  const payload = JSON.stringify({ fileName, ...parsed }).replace(/<\//g, '<\\/');
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
+<style>
+  :root { color-scheme: dark light; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+    font-size: 12px; background: var(--vscode-editor-background, #1e1e1e);
+    color: var(--vscode-editor-foreground, #d4d4d4); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .mono { font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, monospace); }
+  #toolbar {
+    display: flex; gap: 8px; align-items: center; padding: 8px 12px;
+    background: var(--vscode-editorWidget-background, #252526);
+    border-bottom: 1px solid var(--vscode-panel-border, #3c3c3c); flex: 0 0 auto;
+  }
+  input[type="text"], button {
+    background: var(--vscode-input-background, #3c3c3c); color: var(--vscode-input-foreground, #d4d4d4);
+    border: 1px solid var(--vscode-input-border, #555); padding: 3px 8px; border-radius: 3px; font: inherit;
+  }
+  input[type="text"] { width: 240px; }
+  button { cursor: pointer; }
+  .right { margin-left: auto; }
+  #main { flex: 1 1 auto; display: flex; overflow: hidden; }
+  #sidebar { width: 240px; overflow-y: auto; border-right: 1px solid var(--vscode-panel-border, #3c3c3c); padding: 6px; }
+  #detail { flex: 1 1 auto; overflow-y: auto; padding: 12px; }
+  .p-item { padding: 5px 8px; border-radius: 4px; cursor: pointer; display: flex; justify-content: space-between; }
+  .p-item:hover { background: var(--vscode-list-hoverBackground, #2a2d2e); }
+  .p-item.active { background: var(--vscode-list-activeSelectionBackground, #094771); color: #fff; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--vscode-panel-border, #2d2d2d); vertical-align: top; }
+  th { background: var(--vscode-editorWidget-background, #252526); color: #aaa; font-size: 11px; }
+  tr.reg-row { cursor: pointer; }
+  tr.reg-row:hover td { background: var(--vscode-list-hoverBackground, #2a2d2e); }
+  .addr { color: var(--vscode-textLink-foreground, #569cd6); cursor: pointer; }
+  .sec-name { color: var(--vscode-symbolIcon-structForeground, #c586c0); font-weight: 600; }
+  .muted { color: var(--vscode-descriptionForeground, #888); }
+  #toast {
+    position: fixed; bottom: 18px; right: 18px; padding: 4px 10px;
+    background: var(--vscode-notifications-background, #333); color: #fff;
+    border: 1px solid var(--vscode-focusBorder, #007fd4); border-radius: 3px;
+    font-size: 11px; opacity: 0; pointer-events: none; transition: opacity 0.15s;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="toolbar">
+  <span id="title" class="mono" style="font-weight:600;font-size:13px;"></span>
+  <input id="search" type="text" placeholder="Filter peripherals or registers...">
+  <span class="right"><button id="openRawBtn" type="button">Open Raw XML</button></span>
+</div>
+<div id="main">
+  <div id="sidebar"></div>
+  <div id="detail"></div>
+</div>
+<div id="toast"></div>
+<script>
+const vscode = typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : null;
+let DATA = ${payload};
+let selectedIdx = 0;
+let expandedRegs = new Set();
+const titleEl = document.getElementById('title');
+const searchEl = document.getElementById('search');
+const sidebarEl = document.getElementById('sidebar');
+const detailEl = document.getElementById('detail');
+const toastEl = document.getElementById('toast');
+
+function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function hex(n) { return '0x' + (n >>> 0).toString(16).toUpperCase().padStart(8, '0'); }
+function showToast(m) { toastEl.textContent = m; toastEl.classList.add('show'); clearTimeout(showToast._t); showToast._t = setTimeout(() => toastEl.classList.remove('show'), 1400); }
+
+function render() {
+  titleEl.textContent = DATA.deviceName + ' (' + DATA.peripherals.length + ' peripherals)';
+  const q = searchEl.value.trim().toLowerCase();
+  const periphs = DATA.peripherals
+    .map((p, idx) => ({ p, idx }))
+    .filter(({ p }) => !q || p.name.toLowerCase().includes(q) || p.registers.some(r => r.name.toLowerCase().includes(q)));
+
+  sidebarEl.innerHTML = periphs.map(({ p, idx }) =>
+    '<div class="p-item' + (idx === selectedIdx ? ' active' : '') + '" data-p="' + idx + '">' +
+      '<span class="mono">' + esc(p.name) + '</span>' +
+      '<span class="mono muted">' + hex(p.baseAddress) + '</span>' +
+    '</div>'
+  ).join('');
+
+  const cur = DATA.peripherals[selectedIdx];
+  if (!cur) { detailEl.innerHTML = '<div class="muted">Select a peripheral.</div>'; return; }
+
+  const regs = cur.registers.filter(r => !q || cur.name.toLowerCase().includes(q) || r.name.toLowerCase().includes(q));
+  let html = '<h2 class="mono sec-name" style="margin:0 0 4px;">' + esc(cur.name) + ' <span class="addr" data-copy="' + hex(cur.baseAddress) + '">' + hex(cur.baseAddress) + '</span></h2>';
+  if (cur.description) html += '<div class="muted" style="margin-bottom:8px;">' + esc(cur.description) + '</div>';
+  html += '<table><thead><tr><th>Register</th><th>Address</th><th>Offset</th><th>Reset</th><th>Access</th><th>Description</th></tr></thead><tbody>';
+  for (const r of regs) {
+    const abs = (cur.baseAddress + r.offset) >>> 0;
+    const rk = cur.name + '.' + r.name;
+    const open = expandedRegs.has(rk);
+    html += '<tr class="reg-row" data-reg="' + esc(rk) + '">' +
+      '<td class="mono sec-name">' + (r.fields.length ? (open ? '&#9662; ' : '&#9656; ') : '') + esc(r.name) + '</td>' +
+      '<td class="mono addr" data-copy="' + hex(abs) + '">' + hex(abs) + '</td>' +
+      '<td class="mono muted">0x' + r.offset.toString(16).toUpperCase() + '</td>' +
+      '<td class="mono">' + (r.resetValue !== undefined ? hex(r.resetValue) : '-') + '</td>' +
+      '<td class="mono muted">' + esc(r.access || '-') + '</td>' +
+      '<td class="muted">' + esc(r.description || '') + '</td>' +
+    '</tr>';
+    if (open && r.fields.length) {
+      html += '<tr><td colspan="6" style="padding:6px 12px 10px 24px;background:rgba(128,128,128,0.05);">' +
+        '<table style="margin:0;"><thead><tr><th>Bits</th><th>Field</th><th>Access</th><th>Description</th></tr></thead><tbody>' +
+        r.fields.map(f => {
+          const msb = f.lsb + f.width - 1;
+          const bits = f.width === 1 ? '[' + f.lsb + ']' : '[' + msb + ':' + f.lsb + ']';
+          return '<tr><td class="mono addr">' + bits + '</td><td class="mono"><strong>' + esc(f.name) + '</strong></td><td class="mono muted">' + esc(f.access || '-') + '</td><td class="muted">' + esc(f.description || '') + '</td></tr>';
+        }).join('') +
+        '</tbody></table></td></tr>';
+    }
+  }
+  html += '</tbody></table>';
+  detailEl.innerHTML = html;
+}
+
+sidebarEl.addEventListener('click', (e) => {
+  const it = e.target.closest('[data-p]');
+  if (it) { selectedIdx = parseInt(it.dataset.p, 10); render(); }
+});
+detailEl.addEventListener('click', (e) => {
+  const cp = e.target.closest('[data-copy]');
+  if (cp) {
+    e.stopPropagation();
+    if (vscode) vscode.postMessage({ type: 'copy', text: cp.dataset.copy });
+    showToast('Copied ' + cp.dataset.copy);
+    return;
+  }
+  const rr = e.target.closest('tr[data-reg]');
+  if (rr) {
+    const k = rr.dataset.reg;
+    if (expandedRegs.has(k)) expandedRegs.delete(k); else expandedRegs.add(k);
+    render();
+  }
+});
+searchEl.addEventListener('input', render);
+document.getElementById('openRawBtn').addEventListener('click', () => { if (vscode) vscode.postMessage({ type: 'openRaw' }); });
+render();
+</script>
+</body>
+</html>`;
+}
