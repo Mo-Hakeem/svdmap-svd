@@ -1,0 +1,2 @@
+const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const {parseSvd}=require('../out/parser.js');const fx=n=>path.join(__dirname,'fixtures',n);
+test('parseSvd heavy sample',()=>{const d=parseSvd(fs.readFileSync(fx('HeavyMCU.svd'),'utf8'));assert.ok(d.deviceName.length>0);assert.ok(d.peripherals.length>=12);const regs=d.peripherals.reduce((n,p)=>n+p.registers.length,0);assert.ok(regs>=500);assert.ok(d.peripherals.some(p=>p.registers.some(r=>r.fields.length>0)));});
