@@ -76,7 +76,7 @@ const detailEl = document.getElementById('detail');
 const toastEl = document.getElementById('toast');
 
 function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-function hex(n) { return '0x' + (n >>> 0).toString(16).toUpperCase().padStart(8, '0'); }
+function hex(n) { return '0x' + BigInt(Math.trunc(n)).toString(16).toUpperCase().padStart(8, '0'); }
 function showToast(m) { toastEl.textContent = m; toastEl.classList.add('show'); clearTimeout(showToast._t); showToast._t = setTimeout(() => toastEl.classList.remove('show'), 1400); }
 
 function render() {
@@ -99,9 +99,14 @@ function render() {
   const regs = cur.registers.filter(r => !q || cur.name.toLowerCase().includes(q) || r.name.toLowerCase().includes(q));
   let html = '<h2 class="mono sec-name" style="margin:0 0 4px;">' + esc(cur.name) + ' <span class="addr" data-copy="' + hex(cur.baseAddress) + '">' + hex(cur.baseAddress) + '</span></h2>';
   if (cur.description) html += '<div class="muted" style="margin-bottom:8px;">' + esc(cur.description) + '</div>';
+  html += '<div style="display:flex;gap:6px;align-items:center;margin:8px 0 4px;">' +
+    '<button id="expandRegsBtn" type="button">Expand All</button>' +
+    '<button id="collapseRegsBtn" type="button">Collapse All</button>' +
+    '<span class="muted mono">Registers (' + regs.length + ')</span>' +
+  '</div>';
   html += '<table><thead><tr><th>Register</th><th>Address</th><th>Offset</th><th>Reset</th><th>Access</th><th>Description</th></tr></thead><tbody>';
   for (const r of regs) {
-    const abs = (cur.baseAddress + r.offset) >>> 0;
+    const abs = cur.baseAddress + r.offset;
     const rk = cur.name + '.' + r.name;
     const open = expandedRegs.has(rk);
     html += '<tr class="reg-row" data-reg="' + esc(rk) + '">' +
@@ -132,6 +137,20 @@ sidebarEl.addEventListener('click', (e) => {
   if (it) { selectedIdx = parseInt(it.dataset.p, 10); render(); }
 });
 detailEl.addEventListener('click', (e) => {
+  if (e.target.id === 'expandRegsBtn' || e.target.id === 'collapseRegsBtn') {
+    const cur = DATA.peripherals[selectedIdx];
+    const q = searchEl.value.trim().toLowerCase();
+    if (cur) {
+      const regs = cur.registers.filter(r => !q || cur.name.toLowerCase().includes(q) || r.name.toLowerCase().includes(q));
+      for (const r of regs) {
+        const k = cur.name + '.' + r.name;
+        if (e.target.id === 'expandRegsBtn') { if (r.fields.length) expandedRegs.add(k); }
+        else expandedRegs.delete(k);
+      }
+    }
+    render();
+    return;
+  }
   const cp = e.target.closest('[data-copy]');
   if (cp) {
     e.stopPropagation();
@@ -148,6 +167,12 @@ detailEl.addEventListener('click', (e) => {
 });
 searchEl.addEventListener('input', render);
 document.getElementById('openRawBtn').addEventListener('click', () => { if (vscode) vscode.postMessage({ type: 'openRaw' }); });
+window.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'update' && e.data.payload) {
+    DATA = e.data.payload;
+    render();
+  }
+});
 render();
 </script>
 </body>

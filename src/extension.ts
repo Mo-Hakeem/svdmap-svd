@@ -12,19 +12,55 @@ class SvdViewProvider implements vscode.CustomReadonlyEditorProvider {
 
   public async resolveCustomEditor(document: vscode.CustomDocument, webviewPanel: vscode.WebviewPanel): Promise<void> {
     webviewPanel.webview.options = { enableScripts: true };
-    const baseName = path.basename(document.uri.fsPath) || document.uri.fsPath;
+    const fsPath = document.uri.fsPath;
+    const baseName = path.basename(fsPath) || fsPath;
     webviewPanel.title = `${baseName} (svd)`;
 
-    const raw = await vscode.workspace.fs.readFile(document.uri);
-    const parsed = parseSvd(Buffer.from(raw).toString('utf8'));
-    webviewPanel.webview.html = getSvdWebviewContent(parsed, baseName);
+    let initialized = false;
+    const load = async () => {
+      try {
+        const raw = await vscode.workspace.fs.readFile(document.uri);
+        const parsed = parseSvd(Buffer.from(raw).toString('utf8'));
+        if (!initialized) {
+          initialized = true;
+          webviewPanel.webview.html = getSvdWebviewContent(parsed, baseName);
+        } else {
+          void webviewPanel.webview.postMessage({
+            type: 'update',
+            payload: { fileName: baseName, ...parsed },
+          });
+        }
+      } catch (err) {
+        initialized = false;
+        webviewPanel.webview.html = `<!DOCTYPE html><body style="font-family:sans-serif;padding:16px;color:#f48771">
+          Failed to parse SVD file: ${String(err)}</body>`;
+      }
+    };
+
+    await load();
 
     const msgSub = webviewPanel.webview.onDidReceiveMessage(async (msg) => {
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'openRaw') await vscode.commands.executeCommand('vscode.openWith', document.uri, 'default');
       else if (msg.type === 'copy' && typeof msg.text === 'string') await vscode.env.clipboard.writeText(msg.text);
     });
-    webviewPanel.onDidDispose(() => { msgSub.dispose(); });
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleLoad = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { void load(); }, 250);
+    };
+    const watcher = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(vscode.Uri.file(path.dirname(fsPath)), baseName)
+    );
+    watcher.onDidChange(scheduleLoad);
+    watcher.onDidCreate(scheduleLoad);
+
+    webviewPanel.onDidDispose(() => {
+      if (timer) clearTimeout(timer);
+      watcher.dispose();
+      msgSub.dispose();
+    });
   }
 }
 

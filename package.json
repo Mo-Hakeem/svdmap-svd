@@ -2,7 +2,7 @@
   "name": "svdmap-svd",
   "displayName": "SvdMap — CMSIS-SVD Peripheral Viewer",
   "description": "Browse MCU peripherals, register offsets, reset values, and bitfields from CMSIS-SVD (.svd) files.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "MohamedHakeem",
   "license": "MIT",
   "icon": "icon.png",
