@@ -74,6 +74,7 @@ function parseXml(src: string): XmlNode {
         pos = end + 2;
         continue;
       }
+      if (src.startsWith('<![CDATA[', pos)) break;
       if (src.startsWith('<!', pos)) {
         const end = src.indexOf('>', pos + 2);
         if (end < 0) error('unterminated declaration');
@@ -144,6 +145,13 @@ function parseXml(src: string): XmlNode {
         if (closeName !== parent.name) error(`mismatched closing tag </${closeName}> for <${parent.name}>`);
         parent.text = text;
         return;
+      }
+      if (src.startsWith('<![CDATA[', pos)) {
+        const end = src.indexOf(']]>', pos + 9);
+        if (end < 0) error('unterminated CDATA');
+        text += src.slice(pos + 9, end);
+        pos = end + 3;
+        continue;
       }
       const child = parseElement();
       if (child) {
