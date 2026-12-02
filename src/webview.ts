@@ -75,16 +75,24 @@ const sidebarEl = document.getElementById('sidebar');
 const detailEl = document.getElementById('detail');
 const toastEl = document.getElementById('toast');
 
-function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-function hex(n) { return '0x' + BigInt(Math.trunc(n)).toString(16).toUpperCase().padStart(8, '0'); }
+function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+function hex(n) { if (!Number.isFinite(n)) return '-'; return '0x' + BigInt(Math.trunc(n)).toString(16).toUpperCase().padStart(8, '0'); }
 function showToast(m) { toastEl.textContent = m; toastEl.classList.add('show'); clearTimeout(showToast._t); showToast._t = setTimeout(() => toastEl.classList.remove('show'), 1400); }
 
 function render() {
   titleEl.textContent = DATA.deviceName + ' (' + DATA.peripherals.length + ' peripherals)';
   const q = searchEl.value.trim().toLowerCase();
+  const matchField = (f) => !q || f.name.toLowerCase().includes(q) || (f.description || '').toLowerCase().includes(q);
   const periphs = DATA.peripherals
     .map((p, idx) => ({ p, idx }))
-    .filter(({ p }) => !q || p.name.toLowerCase().includes(q) || p.registers.some(r => r.name.toLowerCase().includes(q)));
+    .filter(({ p }) => !q || p.name.toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q) ||
+      p.registers.some(r => r.name.toLowerCase().includes(q) || (r.description || '').toLowerCase().includes(q) || r.fields.some(matchField)));
+  if (!periphs.length) {
+    sidebarEl.innerHTML = '';
+    detailEl.innerHTML = '<div class="muted">No peripherals match.</div>';
+    return;
+  }
+  if (!periphs.some(x => x.idx === selectedIdx)) selectedIdx = periphs[0].idx;
 
   sidebarEl.innerHTML = periphs.map(({ p, idx }) =>
     '<div class="p-item' + (idx === selectedIdx ? ' active' : '') + '" data-p="' + idx + '">' +
@@ -96,7 +104,7 @@ function render() {
   const cur = DATA.peripherals[selectedIdx];
   if (!cur) { detailEl.innerHTML = '<div class="muted">Select a peripheral.</div>'; return; }
 
-  const regs = cur.registers.filter(r => !q || cur.name.toLowerCase().includes(q) || r.name.toLowerCase().includes(q));
+  const regs = cur.registers.filter(r => !q || cur.name.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || (r.description || '').toLowerCase().includes(q) || r.fields.some(matchField));
   let html = '<h2 class="mono sec-name" style="margin:0 0 4px;">' + esc(cur.name) + ' <span class="addr" data-copy="' + hex(cur.baseAddress) + '">' + hex(cur.baseAddress) + '</span></h2>';
   if (cur.description) html += '<div class="muted" style="margin-bottom:8px;">' + esc(cur.description) + '</div>';
   html += '<div style="display:flex;gap:6px;align-items:center;margin:8px 0 4px;">' +
