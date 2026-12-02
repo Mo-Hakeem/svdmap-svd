@@ -66,7 +66,15 @@ class SvdViewProvider implements vscode.CustomReadonlyEditorProvider {
               memoryReference: '0x' + Number(r.addr).toString(16),
               count: r.count || 4,
             });
-            values[String(r.key ?? r.addr)] = res && typeof res.data === 'string' ? res.data : '';
+            if (res && typeof res.data === 'string') {
+              try {
+                values[String(r.key ?? r.addr)] = Buffer.from(res.data, 'base64').toString('hex').toUpperCase();
+              } catch {
+                values[String(r.key ?? r.addr)] = res.data;
+              }
+            } else {
+              values[String(r.key ?? r.addr)] = '';
+            }
           } catch {
             values[String(r.key ?? r.addr)] = '';
           }
