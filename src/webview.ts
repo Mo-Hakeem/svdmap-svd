@@ -70,7 +70,7 @@ export function getSvdWebviewContent(parsed: ParsedSvd, fileName: string): strin
 <div id="toolbar">
   <span id="title" class="mono" style="font-weight:600;font-size:13px;"></span>
   <input id="search" type="text" placeholder="Filter peripherals or registers...">
-  <span class="right"><button id="openRawBtn" type="button">Open Raw XML</button></span>
+  <span class="right"><button id="expCBtn" type="button">Export C Header</button><button id="openRawBtn" type="button">Open Raw XML</button></span>
 </div>
 <div id="main">
   <div id="sidebar"></div>
@@ -86,6 +86,7 @@ const titleEl = document.getElementById('title');
 const searchEl = document.getElementById('search');
 const sidebarEl = document.getElementById('sidebar');
 const detailEl = document.getElementById('detail');
+const expCBtnEl = document.getElementById('expCBtn');
 const toastEl = document.getElementById('toast');
 
 function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
@@ -190,6 +191,36 @@ detailEl.addEventListener('click', (e) => {
 });
 searchEl.addEventListener('input', render);
 document.getElementById('openRawBtn').addEventListener('click', () => { if (vscode) vscode.postMessage({ type: 'openRaw' }); });
+
+function cIdent(s) { return String(s).replace(/[^A-Za-z0-9_]/g, '_').replace(/^([0-9])/, '_$1'); }
+function genHeader() {
+  const guard = 'SVD_' + cIdent(DATA.deviceName).toUpperCase() + '_H';
+  const out = ['#ifndef ' + guard, '#define ' + guard, '#include <stdint.h>', ''];
+  for (const p of DATA.peripherals) {
+    const pn = cIdent(p.name).toUpperCase();
+    out.push('/* ' + p.name + ' @ ' + hex(p.baseAddress) + ' */');
+    out.push('#define ' + pn + '_BASE 0x' + p.baseAddress.toString(16).toUpperCase().padStart(8, '0') + 'UL');
+    for (const r of p.registers) {
+      const rn = cIdent(r.name).toUpperCase();
+      out.push('#define ' + pn + '_' + rn + ' 0x' + r.offset.toString(16).toUpperCase() + 'UL');
+      if (r.resetValue !== undefined) out.push('#define ' + pn + '_' + rn + '_RESET 0x' + r.resetValue.toString(16).toUpperCase() + 'UL');
+      for (const f of r.fields) {
+        const fn = cIdent(f.name).toUpperCase();
+        const mask = f.width >= 32 ? '0xFFFFFFFFUL' : '0x' + ((1 << f.width) - 1).toString(16).toUpperCase() + 'UL';
+        out.push('#define ' + pn + '_' + rn + '_' + fn + '_Pos ' + f.lsb);
+        out.push('#define ' + pn + '_' + rn + '_' + fn + '_Msk (' + mask + ' << ' + pn + '_' + rn + '_' + fn + '_Pos)');
+      }
+    }
+    out.push('');
+  }
+  out.push('#endif /* ' + guard + ' */');
+  return out.join('\n');
+}
+expCBtnEl.addEventListener('click', () => {
+  const text = genHeader();
+  if (vscode) vscode.postMessage({ type: 'copy', text });
+  showToast('Copied C header (' + DATA.peripherals.length + ' peripherals)');
+});
 window.addEventListener('message', (e) => {
   if (e.data && e.data.type === 'update' && e.data.payload) {
     DATA = e.data.payload;
