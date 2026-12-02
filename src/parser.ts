@@ -401,3 +401,34 @@ export function parseSvd(xml: string): ParsedSvd {
 
   return { deviceName, peripherals };
 }
+
+export interface SvdDiff {
+  addedPeripherals: string[];
+  removedPeripherals: string[];
+  changed: { name: string; addedRegs: string[]; removedRegs: string[]; changedRegs: string[] }[];
+}
+
+export function diffSvd(current: ParsedSvd, baseline: ParsedSvd): SvdDiff {
+  const curMap = new Map(current.peripherals.map((p) => [p.name, p]));
+  const baseMap = new Map(baseline.peripherals.map((p) => [p.name, p]));
+  const addedPeripherals = [...curMap.keys()].filter((n) => !baseMap.has(n));
+  const removedPeripherals = [...baseMap.keys()].filter((n) => !curMap.has(n));
+  const changed: SvdDiff['changed'] = [];
+  for (const [name, cp] of curMap) {
+    const bp = baseMap.get(name);
+    if (!bp) continue;
+    const cr = new Map(cp.registers.map((r) => [r.name, r]));
+    const br = new Map(bp.registers.map((r) => [r.name, r]));
+    const addedRegs = [...cr.keys()].filter((n) => !br.has(n));
+    const removedRegs = [...br.keys()].filter((n) => !cr.has(n));
+    const changedRegs = [...cr.keys()].filter((n) => {
+      const a = cr.get(n)!;
+      const b = br.get(n);
+      return !!b && (a.offset !== b.offset || a.size !== b.size || a.resetValue !== b.resetValue);
+    });
+    if (addedRegs.length || removedRegs.length || changedRegs.length) {
+      changed.push({ name, addedRegs, removedRegs, changedRegs });
+    }
+  }
+  return { addedPeripherals, removedPeripherals, changed };
+}

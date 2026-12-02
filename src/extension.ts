@@ -1,10 +1,12 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { parseSvd } from './parser';
+import { diffSvd, parseSvd } from './parser';
 import { getSvdWebviewContent } from './webview';
 
 class SvdViewProvider implements vscode.CustomReadonlyEditorProvider {
   public static readonly viewType = 'svdmap.svdView';
+
+  constructor(private context: vscode.ExtensionContext) {}
 
   public openCustomDocument(uri: vscode.Uri): vscode.CustomDocument {
     return { uri, dispose: () => {} };
@@ -21,13 +23,21 @@ class SvdViewProvider implements vscode.CustomReadonlyEditorProvider {
       try {
         const raw = await vscode.workspace.fs.readFile(document.uri);
         const parsed = parseSvd(Buffer.from(raw).toString('utf8'));
+        let baselineDiff;
+        const bp = this.context.workspaceState.get<string>('svdmap.baseline');
+        if (bp) {
+          try {
+            const braw = await vscode.workspace.fs.readFile(vscode.Uri.file(bp));
+            baselineDiff = diffSvd(parsed, parseSvd(Buffer.from(braw).toString('utf8')));
+          } catch { /* baseline unreadable */ }
+        }
         if (!initialized) {
           initialized = true;
-          webviewPanel.webview.html = getSvdWebviewContent(parsed, baseName);
+          webviewPanel.webview.html = getSvdWebviewContent(parsed, baseName, baselineDiff);
         } else {
           void webviewPanel.webview.postMessage({
             type: 'update',
-            payload: { fileName: baseName, ...parsed },
+            payload: { fileName: baseName, ...parsed, baselineDiff },
           });
         }
       } catch (err) {
@@ -66,10 +76,21 @@ class SvdViewProvider implements vscode.CustomReadonlyEditorProvider {
 
 export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
-    vscode.window.registerCustomEditorProvider(SvdViewProvider.viewType, new SvdViewProvider(), { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.window.registerCustomEditorProvider(SvdViewProvider.viewType, new SvdViewProvider(context), { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.commands.registerCommand('svdmap.openViewer', async (uri?: vscode.Uri) => {
       const target = uri ?? vscode.window.activeTextEditor?.document.uri;
       if (target) await vscode.commands.executeCommand('vscode.openWith', target, SvdViewProvider.viewType);
+    }),
+    vscode.commands.registerCommand('svdmap.setBaseline', async () => {
+      const uris = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { 'SVD files': ['svd'] } });
+      if (uris && uris[0]) {
+        await context.workspaceState.update('svdmap.baseline', uris[0].fsPath);
+        vscode.window.showInformationMessage('SvdMap baseline set: ' + uris[0].fsPath);
+      }
+    }),
+    vscode.commands.registerCommand('svdmap.clearBaseline', async () => {
+      await context.workspaceState.update('svdmap.baseline', undefined);
+      vscode.window.showInformationMessage('SvdMap baseline cleared.');
     })
   );
 }

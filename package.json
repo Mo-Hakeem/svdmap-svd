@@ -17,7 +17,9 @@
       { "viewType": "svdmap.svdView", "displayName": "SvdMap Peripheral Viewer", "selector": [{ "filenamePattern": "*.svd" }], "priority": "option" }
     ],
     "commands": [
-      { "command": "svdmap.openViewer", "title": "Open SvdMap Peripheral Viewer", "icon": "$(graph)" }
+      { "command": "svdmap.openViewer", "title": "Open SvdMap Peripheral Viewer", "icon": "$(graph)" },
+      { "command": "svdmap.setBaseline", "title": "Set SVD Baseline for Diff" },
+      { "command": "svdmap.clearBaseline", "title": "Clear SVD Baseline" }
     ],
     "menus": {
       "editor/title": [

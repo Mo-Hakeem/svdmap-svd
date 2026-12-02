@@ -1,7 +1,7 @@
 import { ParsedSvd } from './parser';
 
-export function getSvdWebviewContent(parsed: ParsedSvd, fileName: string): string {
-  const payload = JSON.stringify({ fileName, ...parsed }).replace(/<\//g, '<\\/');
+export function getSvdWebviewContent(parsed: ParsedSvd, fileName: string, baselineDiff?: unknown): string {
+  const payload = JSON.stringify({ fileName, ...parsed, baselineDiff }).replace(/<\//g, '<\\/');
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -93,6 +93,20 @@ function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&
 function hex(n) { if (!Number.isFinite(n)) return '-'; return '0x' + BigInt(Math.trunc(n)).toString(16).toUpperCase().padStart(8, '0'); }
 function showToast(m) { toastEl.textContent = m; toastEl.classList.add('show'); clearTimeout(showToast._t); showToast._t = setTimeout(() => toastEl.classList.remove('show'), 1400); }
 
+function diffBannerHtml() {
+  const d = DATA.baselineDiff;
+  if (!d) return '';
+  const parts = [];
+  if (d.addedPeripherals && d.addedPeripherals.length) parts.push('<span style="color:#6a9955;">+' + d.addedPeripherals.length + ' peripherals</span> ' + esc(d.addedPeripherals.slice(0, 6).join(', ')) + (d.addedPeripherals.length > 6 ? '…' : ''));
+  if (d.removedPeripherals && d.removedPeripherals.length) parts.push('<span style="color:#f48771;">-' + d.removedPeripherals.length + ' peripherals</span> ' + esc(d.removedPeripherals.slice(0, 6).join(', ')) + (d.removedPeripherals.length > 6 ? '…' : ''));
+  if (d.changed && d.changed.length) {
+    const det = d.changed.slice(0, 4).map(c => esc(c.name) + ' (+' + c.addedRegs.length + '/-' + c.removedRegs.length + '/~' + c.changedRegs.length + ')').join(', ');
+    parts.push('<span style="color:#dcdcaa;">' + d.changed.length + ' changed peripherals</span> ' + det + (d.changed.length > 4 ? '…' : ''));
+  }
+  if (!parts.length) return '<div class="warn-banner" style="margin-bottom:8px;">No differences vs baseline.</div>';
+  return '<div class="warn-banner" style="margin-bottom:8px;"><strong>SVD baseline diff:</strong> ' + parts.join(' &nbsp;|&nbsp; ') + '</div>';
+}
+
 function render() {
   titleEl.textContent = DATA.deviceName + ' (' + DATA.peripherals.length + ' peripherals)';
   const q = searchEl.value.trim().toLowerCase();
@@ -119,7 +133,8 @@ function render() {
   if (!cur) { detailEl.innerHTML = '<div class="muted">Select a peripheral.</div>'; return; }
 
   const regs = cur.registers.filter(r => !q || cur.name.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || (r.description || '').toLowerCase().includes(q) || r.fields.some(matchField));
-  let html = '<h2 class="mono sec-name" style="margin:0 0 4px;">' + esc(cur.name) + ' <span class="addr" data-copy="' + hex(cur.baseAddress) + '">' + hex(cur.baseAddress) + '</span></h2>';
+  let html = diffBannerHtml();
+  html += '<h2 class="mono sec-name" style="margin:0 0 4px;">' + esc(cur.name) + ' <span class="addr" data-copy="' + hex(cur.baseAddress) + '">' + hex(cur.baseAddress) + '</span></h2>';
   if (cur.description) html += '<div class="muted" style="margin-bottom:8px;">' + esc(cur.description) + '</div>';
   html += '<div style="display:flex;gap:6px;align-items:center;margin:8px 0 4px;">' +
     '<button id="expandRegsBtn" type="button">Expand All</button>' +
