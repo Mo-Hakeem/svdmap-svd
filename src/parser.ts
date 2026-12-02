@@ -286,9 +286,28 @@ function parseRegisterContainer(container: XmlNode, offsetBase: number, namePref
       regs.push(parseRegister(child, offsetBase, namePrefix));
     } else if (child.name === 'cluster') {
       regs.push(...parseCluster(child, offsetBase, namePrefix));
+    } else if (child.name === 'dim') {
+      regs.push(...parseDim(child, offsetBase, namePrefix));
     }
   }
   return regs;
+}
+
+function parseDim(dimNode: XmlNode, offsetBase: number, namePrefix: string): SvdRegister[] {
+  const out: SvdRegister[] = [];
+  const indexes = childElements(dimNode, 'index').map((n) => nodeText(n)).filter(Boolean);
+  if (!indexes.length) return out;
+  const stride = parseIntAuto(nodeText(childElement(dimNode, 'dimIndex'))) ?? 1;
+  for (const child of dimNode.children) {
+    if (child.name !== 'register') continue;
+    const tmpl = parseRegister(child, offsetBase, namePrefix);
+    const elemBytes = Math.ceil((tmpl.size || 32) / 8);
+    for (const iv of indexes) {
+      const ivNum = parseIntAuto(iv) ?? 0;
+      out.push({ ...tmpl, name: `${tmpl.name}[${iv}]`, offset: tmpl.offset + ivNum * stride * elemBytes });
+    }
+  }
+  return out;
 }
 
 function parseCluster(clusterNode: XmlNode, parentOffset: number, parentPrefix: string): SvdRegister[] {
