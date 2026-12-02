@@ -70,7 +70,7 @@ export function getSvdWebviewContent(parsed: ParsedSvd, fileName: string, baseli
 <div id="toolbar">
   <span id="title" class="mono" style="font-weight:600;font-size:13px;"></span>
   <input id="search" type="text" placeholder="Filter peripherals or registers...">
-  <span class="right"><button id="expCBtn" type="button">Export C Header</button><button id="openRawBtn" type="button">Open Raw XML</button></span>
+  <span class="right"><button id="liveBtn" type="button" title="Read register values from the active debug session">Live Values</button><button id="expCBtn" type="button">Export C Header</button><button id="openRawBtn" type="button">Open Raw XML</button></span>
 </div>
 <div id="main">
   <div id="sidebar"></div>
@@ -81,11 +81,13 @@ export function getSvdWebviewContent(parsed: ParsedSvd, fileName: string, baseli
 const vscode = typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : null;
 let DATA = ${payload};
 let selectedIdx = 0;
+let LIVE = {};
 let expandedRegs = new Set();
 const titleEl = document.getElementById('title');
 const searchEl = document.getElementById('search');
 const sidebarEl = document.getElementById('sidebar');
 const detailEl = document.getElementById('detail');
+const liveBtnEl = document.getElementById('liveBtn');
 const expCBtnEl = document.getElementById('expCBtn');
 const toastEl = document.getElementById('toast');
 
@@ -141,7 +143,7 @@ function render() {
     '<button id="collapseRegsBtn" type="button">Collapse All</button>' +
     '<span class="muted mono">Registers (' + regs.length + ')</span>' +
   '</div>';
-  html += '<table><thead><tr><th>Register</th><th>Address</th><th>Offset</th><th>Reset</th><th>Access</th><th>Description</th></tr></thead><tbody>';
+  html += '<table><thead><tr><th>Register</th><th>Address</th><th>Offset</th><th>Reset</th><th>Live</th><th>Access</th><th>Description</th></tr></thead><tbody>';
   for (const r of regs) {
     const abs = cur.baseAddress + r.offset;
     const rk = cur.name + '.' + r.name;
@@ -151,11 +153,12 @@ function render() {
       '<td class="mono addr" data-copy="' + hex(abs) + '">' + hex(abs) + '</td>' +
       '<td class="mono muted">0x' + r.offset.toString(16).toUpperCase() + '</td>' +
       '<td class="mono">' + (r.resetValue !== undefined ? hex(r.resetValue) : '-') + '</td>' +
+      '<td class="mono" style="color:#4ec9b0;">' + (LIVE[String(abs)] ? esc(LIVE[String(abs)]) : (Object.keys(LIVE).length ? '-' : '')) + '</td>' +
       '<td class="mono muted">' + esc(r.access || '-') + '</td>' +
       '<td class="muted">' + esc(r.description || '') + '</td>' +
     '</tr>';
     if (open && r.fields.length) {
-      html += '<tr><td colspan="6" style="padding:6px 12px 10px 24px;background:rgba(128,128,128,0.05);">' +
+      html += '<tr><td colspan="7" style="padding:6px 12px 10px 24px;background:rgba(128,128,128,0.05);">' +
         '<table style="margin:0;"><thead><tr><th>Bits</th><th>Field</th><th>Access</th><th>Description</th></tr></thead><tbody>' +
         r.fields.map(f => {
           const msb = f.lsb + f.width - 1;
@@ -231,6 +234,17 @@ function genHeader() {
   out.push('#endif /* ' + guard + ' */');
   return out.join('\n');
 }
+liveBtnEl.addEventListener('click', () => {
+  const cur = DATA.peripherals[selectedIdx];
+  if (!cur) return;
+  const reads = cur.registers.slice(0, 200).map(r => ({
+    addr: cur.baseAddress + r.offset,
+    count: Math.min(Math.max(r.size || 4, 1), 8),
+    key: String(cur.baseAddress + r.offset),
+  }));
+  if (vscode) vscode.postMessage({ type: 'readLive', reads });
+  showToast('Reading ' + reads.length + ' registers from debug session...');
+});
 expCBtnEl.addEventListener('click', () => {
   const text = genHeader();
   if (vscode) vscode.postMessage({ type: 'copy', text });
@@ -239,6 +253,10 @@ expCBtnEl.addEventListener('click', () => {
 window.addEventListener('message', (e) => {
   if (e.data && e.data.type === 'update' && e.data.payload) {
     DATA = e.data.payload;
+    render();
+  } else if (e.data && e.data.type === 'liveValues' && e.data.values) {
+    if (e.data.error) showToast(e.data.error);
+    LIVE = e.data.values;
     render();
   }
 });

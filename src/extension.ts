@@ -53,6 +53,26 @@ class SvdViewProvider implements vscode.CustomReadonlyEditorProvider {
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'openRaw') await vscode.commands.executeCommand('vscode.openWith', document.uri, 'default');
       else if (msg.type === 'copy' && typeof msg.text === 'string') await vscode.env.clipboard.writeText(msg.text);
+      else if (msg.type === 'readLive' && Array.isArray(msg.reads)) {
+        const session = vscode.debug.activeDebugSession;
+        if (!session) {
+          void webviewPanel.webview.postMessage({ type: 'liveValues', values: {}, error: 'No active debug session' });
+          return;
+        }
+        const values: Record<string, string> = {};
+        for (const r of msg.reads.slice(0, 200)) {
+          try {
+            const res = await session.customRequest('readMemory', {
+              memoryReference: '0x' + Number(r.addr).toString(16),
+              count: r.count || 4,
+            });
+            values[String(r.key ?? r.addr)] = res && typeof res.data === 'string' ? res.data : '';
+          } catch {
+            values[String(r.key ?? r.addr)] = '';
+          }
+        }
+        void webviewPanel.webview.postMessage({ type: 'liveValues', values });
+      }
     });
 
     let timer: ReturnType<typeof setTimeout> | undefined;
