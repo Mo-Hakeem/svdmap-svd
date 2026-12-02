@@ -131,7 +131,9 @@ function render() {
         r.fields.map(f => {
           const msb = f.lsb + f.width - 1;
           const bits = f.width === 1 ? '[' + f.lsb + ']' : '[' + msb + ':' + f.lsb + ']';
-          return '<tr><td class="mono addr">' + bits + '</td><td class="mono"><strong>' + esc(f.name) + '</strong></td><td class="mono muted">' + esc(f.access || '-') + '</td><td class="muted">' + esc(f.description || '') + '</td></tr>';
+          const enums = (f.enumeratedValues || []).map(e => e.name + '=' + hex(e.value) + (e.description ? ' (' + e.description + ')' : '')).join('; ');
+          const desc = esc(f.description || '') + (enums ? '<div class="muted" style="font-size:11px;margin-top:2px;">' + esc(enums) + '</div>' : '');
+          return '<tr><td class="mono addr">' + bits + '</td><td class="mono"><strong>' + esc(f.name) + '</strong></td><td class="mono muted">' + esc(f.access || '-') + '</td><td class="muted">' + desc + '</td></tr>';
         }).join('') +
         '</tbody></table></td></tr>';
     }

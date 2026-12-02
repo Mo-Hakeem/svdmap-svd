@@ -1,9 +1,16 @@
+export interface SvdEnumeratedValue {
+  name: string;
+  value: number;
+  description?: string;
+}
+
 export interface SvdField {
   name: string;
   lsb: number;
   width: number;
   access?: string;
   description?: string;
+  enumeratedValues?: SvdEnumeratedValue[];
 }
 
 export interface SvdRegister {
@@ -232,12 +239,25 @@ function parseFields(registerNode: XmlNode): SvdField[] {
         }
       }
     }
+    const evNode = childElement(f, 'enumeratedValues');
+    let enumeratedValues: SvdField['enumeratedValues'];
+    if (evNode) {
+      const list = childElements(evNode, 'enumeratedValue')
+        .map((ev) => ({
+          name: nodeText(childElement(ev, 'name')) || '',
+          value: parseIntAuto(nodeText(childElement(ev, 'value'))) ?? 0,
+          description: nodeText(childElement(ev, 'description')) || undefined,
+        }))
+        .filter((e) => e.name);
+      if (list.length) enumeratedValues = list;
+    }
     fields.push({
       name: nodeText(childElement(f, 'name')) || 'FIELD',
       lsb: lsb ?? 0,
       width: width ?? 1,
       access: nodeText(childElement(f, 'access')) || undefined,
       description: nodeText(childElement(f, 'description')) || undefined,
+      enumeratedValues,
     });
   }
   fields.sort((a, b) => b.lsb - a.lsb);
