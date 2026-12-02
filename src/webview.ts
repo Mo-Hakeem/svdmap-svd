@@ -51,6 +51,19 @@ export function getSvdWebviewContent(parsed: ParsedSvd, fileName: string): strin
     font-size: 11px; opacity: 0; pointer-events: none; transition: opacity 0.15s;
   }
   #toast.show { opacity: 1; }
+  .bitpanel { margin-top:8px; }
+  .bitrow { display:flex; gap:2px; overflow-x:auto; padding-bottom:2px; }
+  .bitlegend { font-size:10px; color:#888; width:34px; flex:0 0 auto; padding-top:1px; }
+  .bitcells { display:flex; }
+  .bitcell { font-size:9px; color:#888; width:14px; text-align:center; flex:0 0 auto; }
+  .fbarrow { position:relative; height:16px; margin:4px 0 2px 36px; background:rgba(128,128,128,0.12); border-radius:3px; overflow:hidden; }
+  .fbar { position:absolute; top:0; bottom:0; font-size:9px; line-height:16px; padding:0 3px; white-space:nowrap; overflow:hidden; background:rgba(86,156,214,0.35); color:#9cdcfe; border-right:1px solid rgba(128,128,128,0.4); }
+  .codec { display:flex; gap:6px; align-items:center; margin:6px 0 0 36px; flex-wrap:wrap; }
+  .codec input[type="text"], .codec input:not([type]) { width:180px; }
+  .codec button { padding:2px 8px; }
+  .svd-out { width:100%; font-size:11px; }
+  .svd-f { display:inline-flex; gap:4px; align-items:center; margin:2px 8px 2px 0; }
+  .svd-f input { width:70px; }
 </style>
 </head>
 <body>
@@ -135,7 +148,7 @@ function render() {
           const desc = esc(f.description || '') + (enums ? '<div class="muted" style="font-size:11px;margin-top:2px;">' + esc(enums) + '</div>' : '');
           return '<tr><td class="mono addr">' + bits + '</td><td class="mono"><strong>' + esc(f.name) + '</strong></td><td class="mono muted">' + esc(f.access || '-') + '</td><td class="muted">' + desc + '</td></tr>';
         }).join('') +
-        '</tbody></table></td></tr>';
+        '</tbody></table>' + bitPanelHtml(r) + '</td></tr>';
     }
   }
   html += '</tbody></table>';
@@ -182,6 +195,62 @@ window.addEventListener('message', (e) => {
     DATA = e.data.payload;
     render();
   }
+});
+function escH(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+function bitPanelHtml(r) {
+  const size = r.size || 32;
+  if (!r.fields.length || size <= 0 || size > 64) return '';
+  let cells = '';
+  for (let i = size - 1; i >= 0; i--) cells += '<span class="bitcell">' + i + '</span>';
+  const bars = r.fields.map(f => {
+    const left = (f.lsb / size) * 100;
+    const width = Math.max(0.8, (f.width / size) * 100);
+    return '<div class="fbar" style="left:' + left.toFixed(2) + '%;width:' + width.toFixed(2) + '%;" title="' + escH(f.name) + '">' + escH(f.name) + '</div>';
+  }).join('');
+  const fieldsJson = JSON.stringify(r.fields.map(f => ({ n: f.name, l: f.lsb, w: f.width, ev: (f.enumeratedValues || []).map(e => [e.name, e.value]) })));
+  const reset = r.resetValue !== undefined ? '0x' + r.resetValue.toString(16).toUpperCase() : '';
+  return '<div class="bitpanel" data-size="' + size + '" data-fields="' + escH(fieldsJson) + '">' +
+    '<div class="bitrow"><div class="bitlegend">bits</div><div class="bitcells">' + cells + '</div></div>' +
+    '<div class="fbarrow">' + bars + '</div>' +
+    '<div class="codec"><input type="text" class="svd-val" value="' + reset + '" placeholder="value hex"><button class="svd-dec" type="button">Decode</button><button class="svd-enc" type="button">Encode</button><div class="svd-out muted"></div></div>' +
+  '</div>';
+}
+
+function svdDecode(panel) {
+  const inp = panel.querySelector('.svd-val');
+  const out = panel.querySelector('.svd-out');
+  const t = (inp.value || '').trim();
+  if (!t) { out.innerHTML = ''; return; }
+  let v;
+  try { v = BigInt(t.toLowerCase().startsWith('0x') ? t : '0x' + t); } catch { out.textContent = 'bad value'; return; }
+  const fields = JSON.parse(panel.dataset.fields || '[]');
+  out.innerHTML = fields.map(f => {
+    const mask = (1n << BigInt(f.w)) - 1n;
+    const val = Number((v >> BigInt(f.l)) & mask);
+    const en = (f.ev || []).find(e => e[1] === val);
+    return '<span class="svd-f"><span class="mono">' + escH(f.n) + '</span><input class="svd-fv" data-l="' + f.l + '" data-w="' + f.w + '" value="' + val + '"><span class="muted">' + (en ? escH(en[0]) : '') + '</span></span>';
+  }).join('');
+}
+
+function svdEncode(panel) {
+  const inp = panel.querySelector('.svd-val');
+  let acc = 0n;
+  for (const f of panel.querySelectorAll('.svd-fv')) {
+    let x;
+    try { x = BigInt((f.value || '0').trim() || '0'); } catch { continue; }
+    const l = parseInt(f.dataset.l, 10), w = parseInt(f.dataset.w, 10);
+    const mask = (1n << BigInt(w)) - 1n;
+    acc |= (x & mask) << BigInt(l);
+  }
+  inp.value = '0x' + acc.toString(16).toUpperCase();
+}
+
+detailEl.addEventListener('click', (e) => {
+  const dec = e.target.closest('.svd-dec');
+  const enc = e.target.closest('.svd-enc');
+  if (dec) { const p = dec.closest('.bitpanel'); if (p) svdDecode(p); }
+  if (enc) { const p = enc.closest('.bitpanel'); if (p) svdEncode(p); }
 });
 render();
 </script>
