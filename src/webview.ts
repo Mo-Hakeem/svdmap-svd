@@ -224,7 +224,7 @@ function genHeader() {
       if (r.resetValue !== undefined) out.push('#define ' + pn + '_' + rn + '_RESET 0x' + r.resetValue.toString(16).toUpperCase() + 'UL');
       for (const f of r.fields) {
         const fn = cIdent(f.name).toUpperCase();
-        const mask = f.width >= 32 ? '0xFFFFFFFFUL' : '0x' + ((1 << f.width) - 1).toString(16).toUpperCase() + 'UL';
+        const mask = f.width >= 32 ? '0xFFFFFFFFUL' : '0x' + ((2 ** f.width) - 1).toString(16).toUpperCase() + 'UL';
         out.push('#define ' + pn + '_' + rn + '_' + fn + '_Pos ' + f.lsb);
         out.push('#define ' + pn + '_' + rn + '_' + fn + '_Msk (' + mask + ' << ' + pn + '_' + rn + '_' + fn + '_Pos)');
       }
@@ -232,14 +232,14 @@ function genHeader() {
     out.push('');
   }
   out.push('#endif /* ' + guard + ' */');
-  return out.join('\n');
+  return out.join('\\n');
 }
 liveBtnEl.addEventListener('click', () => {
   const cur = DATA.peripherals[selectedIdx];
   if (!cur) return;
   const reads = cur.registers.slice(0, 200).map(r => ({
     addr: cur.baseAddress + r.offset,
-    count: Math.min(Math.max(r.size || 4, 1), 8),
+    count: Math.min(Math.max(Math.ceil((r.size || 32) / 8), 1), 8),
     key: String(cur.baseAddress + r.offset),
   }));
   if (vscode) vscode.postMessage({ type: 'readLive', reads });
